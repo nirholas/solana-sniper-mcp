@@ -1,9 +1,6 @@
 # @three-ws/agent-sniper
 
-<!-- three.ws:badges -->
-[![GitHub stars](https://img.shields.io/github/stars/nirholas/solana-sniper-mcp?style=flat&logo=github)](https://github.com/nirholas/solana-sniper-mcp/stargazers) [![License](https://img.shields.io/github/license/nirholas/solana-sniper-mcp?style=flat)](https://github.com/nirholas/solana-sniper-mcp/blob/HEAD/LICENSE) [![Last commit](https://img.shields.io/github/last-commit/nirholas/solana-sniper-mcp?style=flat)](https://github.com/nirholas/solana-sniper-mcp/commits) [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat)](https://github.com/nirholas/solana-sniper-mcp/pulls) [![AI agent friendly](https://img.shields.io/badge/AI%20agents-AGENTS.md%20%2B%20llms.txt-6d5dfc?style=flat)](https://github.com/nirholas/solana-sniper-mcp/blob/HEAD/AGENTS.md)
-<!-- /three.ws:badges -->
-
+`@three-ws/agent-sniper` is a Node.js trading engine for AI agent builders that watches new Solana token launches, scores each one against a per-agent strategy, buys, and sells on stop-loss, take-profit, trailing-stop or timeout. It runs as a library, a CLI, an MCP server or an x402 paid HTTP API, and it starts in simulate mode so nothing is bought until you opt in.
 
 A lightweight, embeddable pump.fun sniper engine for 3D AI agents. One trade
 loop — feed a stream of new launches, score each against a per-agent strategy,
@@ -71,7 +68,7 @@ npm i better-sqlite3   # durable Store (src/adapters/store/sqlite.js)
 npm i express          # the x402 HTTP API face
 ```
 
-Requires Node >= 20.
+Requires Node 22.20 or later on the 22 line, or Node 24.5 or later (the `engines` field of `package.json`).
 
 ---
 
@@ -123,15 +120,13 @@ await sniper.start();
 console.log(sniper.stats());          // { events, candidates, buys, sells, errors, strategies, queued, lastEventAt }
 console.log(sniper.strategies());     // the live armed-strategy cache
 
-// Fire a manual buy by hand (drives the same path as MCP snipe_now). `force`
-// skips the scorer; every pre-trade guard still applies. Returns the number of
-// buys queued. Pass `agent_id` to use only that agent's strategies.
-const queued = sniper.submitCandidate(
-  { mint: '<base58 mint address>', entry_trigger: 'manual' },
+// Fire a manual buy by hand (drives the same path as MCP snipe_now):
+sniper.submitCandidate(
+  { mint: 'THREEsynthetic1111111111111111111111111111111', entry_trigger: 'manual' },
   { force: true },
 );
 
-// later: stops the feed, drops queued buys, waits up to 30 s for in-flight ones.
+// later…
 await sniper.stop();
 ```
 
@@ -144,9 +139,8 @@ own adapters — pass `{ config, store, wallet, solana, executor, feed, hooks }`
 ## CLI usage
 
 The package installs an `agent-sniper` binary. Default mode is **simulate** — it
-will not move funds. Trading **real funds** takes two separate switches:
-`--mode live` **and** `--confirm-live` (or `SNIPER_MODE=live` plus
-`SNIPER_CONFIRM_LIVE=yes`). Either one alone is refused at startup.
+will not move funds until you pass `--mode live` (or set `SNIPER_MODE=live`),
+which trades **real funds**.
 
 ```bash
 # Run the engine. Mode defaults to simulate; live trades real funds.
@@ -158,12 +152,25 @@ agent-sniper mcp
 # Serve the x402-gated HTTP API + web console (open http://localhost:8787).
 agent-sniper serve
 
+# Print a strategy template, or validate a strategy file and see it converted to lamports.
+agent-sniper arm
+agent-sniper arm --strategy ./strategy.json
+
+# Print the resolved local config, or probe a running server's /status.
+agent-sniper status
+agent-sniper status --url http://localhost:8787
+
 # Help.
 agent-sniper help
 ```
 
+Common flags: `--network`, `--mode`, `--rpc`, `--keypair`, `--strategy`, `--sqlite [path]`
+(durable store instead of memory), `--port`, `--allow-mayhem`, `--mayhem-strict`.
+In a strategy file you can write `per_trade_sol` and `daily_budget_sol` and the CLI converts
+them to lamports for you.
+
 > **Safety.** `run`/`serve`/`mcp` all start in simulate mode unless you opt into
-> live explicitly with both switches above. In live mode every armed strategy can spend up to its
+> live explicitly. In live mode every armed strategy can spend up to its
 > `daily_budget_lamports` per UTC day. Read **Safety & guardrails** below before
 > you flip the switch.
 
@@ -184,7 +191,7 @@ server is unauthenticated and meant to run locally against your own wallet/RPC.
 | `arm_strategy` | write | Register/update a strategy. SOL → lamports for you; `stop_loss_pct` mandatory. |
 | `disarm_strategy` | write | Disable a strategy (`enabled=false`); open positions still exit on their rules. |
 | `list_strategies` | read | List the armed strategy set the engine is evaluating. |
-| `snipe_now` | write | Force a manual buy of a mint across all armed agents, or one `agentId` (bypasses the scorer; guards still apply). |
+| `snipe_now` | write | Force a manual buy of a mint across all armed agents (bypasses the scorer). |
 | `list_positions` | read | List positions, filter by `agentId` and/or `status`. |
 | `close_position` | write | Schedule an exit — flips the position's kill switch; the next sweep sells it. |
 | `sniper_status` | read | Engine health: event/candidate/buy/sell counts, armed count, queue depth, network/mode. |
@@ -223,42 +230,18 @@ work, settles on-chain, and emits the receipt.
 | Method | Endpoint | Price | Notes |
 |--------|----------|-------|-------|
 | GET  | `/health` | free | Liveness + network/mode/stats. |
-| GET  | `/status` | free | Full stats + runtime config (RPC URL reduced to its origin). |
+| GET  | `/status` | free | Full stats + immutable runtime config. |
 | GET  | `/strategies` | free | The armed strategy set. |
 | GET  | `/positions?agentId=&status=` | free | Positions from the store. |
 | GET  | `/activity` | free | The recent engine screen events (what the console feed renders). |
 | GET  | `/` and `/console` | free | The built-in operator console (see below). |
 | POST | `/strategies` | **$0.01 USDC** | Arm a strategy (SOL → lamports; stop-loss required). |
-| POST | `/snipe` | **$0.05 USDC** | Force a snipe on `{ mint, symbol?, agentId? }` with your own strategies. |
-| POST | `/strategies/:id/disarm` | **$0.005 USDC** | Disable a strategy you own. |
-| POST | `/positions/:id/close` | **$0.005 USDC** | Schedule an exit for a position you own; the next sweep sells it. |
+| POST | `/snipe` | **$0.05 USDC** | Force a snipe on `{ mint, symbol?, agentId? }`. |
+| POST | `/strategies/:id/disarm` | **$0.005 USDC** | Disable a strategy. |
+| POST | `/positions/:id/close` | **$0.005 USDC** | Schedule an exit; the next sweep sells it. |
 
 Prices are the defaults (USDC atomic units, 6 decimals); override via
-`deps.prices = { arm, snipe, disarm, close }` (positive integer strings).
-
-**What a paid caller can do.** Payers are untrusted, so the API scopes every
-paid request to the payer the facilitator reports:
-
-- The body is validated with the same strategy schema as the MCP server, and a
-  bad request gets a `4xx` **before** the 402 challenge. A paid request that is
-  refused after verification (not the owner, nothing to snipe) is answered
-  without settling, so the payer is not charged.
-- A paid strategy is owned by its payer: its `agent_id` is stored as
-  `x402:<payer>:<agent_id>` and its id is derived from the payment, so a payer
-  can neither overwrite another strategy nor trade with another agent's wallet.
-  Privileged fields (`user_id`, `kill_switch`, `owner`, ...) are ignored.
-- A paid snipe only fires the payer's own armed strategies. Disarm and close
-  only work on what the payer owns. Operator strategies need the admin token.
-- One `X-PAYMENT` header is processed once per process, and an arm whose
-  settlement fails is rolled back.
-- **Live mode:** paid callers cannot arm or snipe at all unless the operator
-  sets `deps.allowPaidLive: true` (or `SNIPER_API_ALLOW_PAID_LIVE=yes`). Paid
-  strategies spend from wallets the operator holds, including the default
-  `SOLANA_SECRET_KEY` fallback, so enable this only if that is what you intend.
-
-The API reads and writes the engine's own store (`sniper.store`), so a strategy
-armed over HTTP is the one the engine evaluates. `/status` shows only the origin
-of the RPC URL, since provider URLs often embed an API key.
+`deps.prices = { arm, snipe, disarm, close }`.
 
 Gating turns on when a merchant wallet is configured — `deps.payTo.solana` or the
 `X402_PAY_TO_SOLANA` env (a Base lane is available via `X402_PAY_TO_BASE`). When
@@ -324,18 +307,15 @@ The engine is multi-tenant by design. The unit of isolation is the `agentId`:
 
 - **One wallet per agent.** The `Wallet` adapter resolves a signing `Keypair`
   per `agentId`. Self-custody reads it (in order) from a `secrets` map,
-  `SNIPER_WALLET_<AGENTID>` env, a keystore directory of `<agentId>.json` files
-  (only ids made of letters, digits, `.`, `_` and `-`), or a single default
-  `SOLANA_SECRET_KEY`. The default key is used for **any** agent without its own
-  key, so do not set one on a deployment where untrusted callers can name agents. If an agent has no provisioned
+  `SNIPER_WALLET_<AGENTID>` env, a keystore directory of `<agentId>.json` files,
+  or a single default `SOLANA_SECRET_KEY`. If an agent has no provisioned
   wallet, `loadKeypair` returns `null` and the engine fails the trade cleanly —
   it never auto-provisions an unfunded wallet.
 - **Custodial for hosted deployments.** `createCustodialWallet({ resolve })`
   takes a single async `resolve(agentId, ctx)` that decrypts a key from your own
   KMS/secret box on demand, with a short TTL cache so a long-lived process
-  doesn't re-decrypt every trade. The cache is keyed per (user, agent), so a key
-  resolved for one user is never served to another; `clearCache()` forces a
-  re-resolve.
+  doesn't re-decrypt every trade. The cache is keyed per agent; `clearCache()`
+  forces a re-resolve.
 - **Per-agent caps.** Each strategy carries its own `daily_budget_lamports` and
   `max_concurrent_positions`. The guards enforce them per agent, independent of
   the platform-wide buy throttle.
@@ -355,7 +335,7 @@ library, and a desk-monitor visualization driven by the engine's `onScreen`
 hook. Wire the hook to push live activity (`Sniper online…`, `$SYM scored N —
 BUYING`) onto the agent's monitor so the trading loop is something you can watch,
 not just a log stream. The `onScreen` payload shape is `{ text, kind }` with
-`kind` in `activity | trade | analysis`.
+`kind` in `activity | trade`.
 
 ---
 
@@ -374,16 +354,8 @@ to `createSniper`. Defaults live under `src/adapters/`.
 
 The `Store` contract is the load-bearing one: `getArmedStrategies`,
 `countOpenPositions`, `getDailySpendLamports`, `claimPosition` (atomic),
-`updatePosition`, `getOpenPositions`, and optional `recordSpend` and
-`getPosition` (when present, a sell re-reads the position under the per-agent
-lock and skips one that is no longer open). See the in-memory reference at
-`src/adapters/store/memory.js`.
-
-An `Executor` must throw with `code` `not_broadcast`, `sim_failed` or `tx_err`
-only when a transaction provably did not land. Any other error is treated as
-"may have landed": the position keeps its slot (status `opening`, `error`
-starting with `landing_unknown`), the spend is counted, and the signatures are
-logged so you can reconcile it by hand.
+`updatePosition`, `getOpenPositions`, and optional `recordSpend`. See the
+in-memory reference at `src/adapters/store/memory.js`.
 
 ---
 
@@ -396,10 +368,7 @@ overrides passed to `createSniper`/`loadConfig` always win.
 |----------|---------|---------|
 | `SNIPER_NETWORK` | `mainnet` | `mainnet` \| `devnet`. |
 | `SNIPER_MODE` | `simulate` | `simulate` \| `live`. Simulate never broadcasts. |
-| `SNIPER_CONFIRM_LIVE` | — | Must be exactly `yes` (or `confirmLive: true` / `--confirm-live`) for `live` to start. |
-| `SOLANA_RPC_URL` | — | RPC endpoint. Live mode requires this (or `HELIUS_API_KEY`), and refuses to start if the endpoint is on a different cluster than `SNIPER_NETWORK`. |
-| `HELIUS_API_KEY` | — | Used when no RPC URL is set: becomes `https://<network>.helius-rpc.com/?api-key=…`. |
-| `SOLANA_RPC_URL_DEVNET` | — | Devnet endpoint for the bundled pump client when no RPC URL is passed. |
+| `SOLANA_RPC_URL` | — | RPC endpoint. Live mode requires this (or `HELIUS_API_KEY`). |
 | `SNIPER_GLOBAL_KILL` | `false` | Emergency switch — halts all buys when true. |
 | `SNIPER_POLL_MS` | `5000` | Position re-quote / exit cadence (floor 1000). |
 | `SNIPER_STRATEGY_REFRESH_MS` | `15000` | Strategy-cache refresh interval (floor 5000). |
@@ -410,47 +379,26 @@ overrides passed to `createSniper`/`loadConfig` always win.
 | `SNIPER_FEED_WATCHDOG_MS` | `180000` | Re-subscribe if the feed goes quiet (floor 30000). |
 | `SNIPER_EXIT_ON_BEARISH` | `false` | Enable the sentiment-flip exit. |
 | `SNIPER_EXIT_BEARISH_MIN_CONFIDENCE` | `0.7` | Min bearish confidence (0..1) to act. |
-| `SNIPER_MIN_MC_FLOOR_USD` / `SNIPER_MAX_MC_CEIL_USD` | — | Fleet-wide market-cap band applied on top of each strategy's own bounds. |
-| `SNIPER_STRATEGIES` | — | CLI: strategy JSON (or a path to it) when `--strategy` is not given. |
-| `SNIPER_DB_PATH` | `./agent-sniper.db` | SQLite store path. |
-| `SNIPER_DEBUG` | — | Emit debug log lines. |
-
-Wallets and the HTTP API:
-
-| Variable | Meaning |
-|----------|---------|
-| `SOLANA_SECRET_KEY` | Default self-custody key, used for **any** agent without its own key. |
-| `SNIPER_WALLET_<AGENTID>` | Per-agent secret (agent id uppercased, non-alphanumerics → `_`). |
-| `SNIPER_KEYSTORE_DIR` | Directory of `<agentId>.json` keypair files. |
-| `SNIPER_ADMIN_TOKEN` | Operator token that bypasses x402 on the HTTP API. |
-| `X402_PAY_TO_SOLANA` / `X402_PAY_TO_BASE` | Merchant wallets that enable the paid lanes. |
-| `X402_FEE_PAYER_SOLANA` | Facilitator sponsor fee-payer the Solana lane requires. |
-| `X402_FACILITATOR_URL` | Facilitator base URL for `/verify` and `/settle`. |
-| `SNIPER_API_ALLOW_PAID_LIVE` | `yes` lets paid callers arm and snipe when the engine is live. Off by default. |
-| `PORT` | HTTP port for `serve` (default 8787). |
+| `SNIPER_MIN_MC_FLOOR_USD` | unset | Fleet-wide minimum market cap in USD; a launch below it is skipped. Unset means off. |
+| `SNIPER_MAX_MC_CEIL_USD` | unset | Fleet-wide maximum market cap in USD; a launch above it is skipped. Unset means off. |
+| `SNIPER_DB_PATH` | `./agent-sniper.db` | File used by the SQLite store when no path is passed. |
+| `SNIPER_KEYSTORE_DIR` | unset | Directory of `<agentId>.json` keypair files for the self-custody wallet. |
+| `SOLANA_SECRET_KEY` | unset | Default wallet secret for single-agent runs (base58, JSON byte array or 0x-hex). Needed only in live mode. |
 
 ---
 
 ## Safety & guardrails
 
-- **Simulate by default.** Every face starts in simulate mode. Live trading
-  needs `mode: 'live'` **and** a separately named confirmation (`confirmLive: true`,
-  `--confirm-live` or `SNIPER_CONFIRM_LIVE=yes`), so a stray `SNIPER_MODE=live`
-  cannot start a session that spends.
+- **Simulate by default.** Every face starts in simulate mode. You opt into live
+  trading explicitly.
 - **Mandatory stop-loss.** A strategy without `stop_loss_pct` is never armed.
 - **Daily budget + concurrency caps.** Per-agent `daily_budget_lamports` and
   `max_concurrent_positions` are enforced before any transaction is built
-  (`checkDailyBudgetLamports`, `checkConcurrency`). A pump.fun buy is
-  exact-tokens-out with a max cost of `per_trade × (1 + slippage)`, so each buy
-  is reserved and booked at that worst case (`maxBuyCostLamports`): the budget
-  holds even if every fill hits max slippage. `slippage_bps` must be an integer
-  from 0 to 10000.
-- **SOL fee headroom.** `checkSolHeadroom` requires the worst-case buy cost plus
-  ~0.012 SOL in the wallet, so a snipe can't drain the account below the cost of
-  the very next sell's fee.
-- **Price-impact circuit breaker.** `max_price_impact_pct` (default 10 when
-  unset) skips a buy whose quote impact is too high, and an unpriced quote fails
-  closed (`checkPriceImpact`). Only an explicit `0` disables the gate.
+  (`checkDailyBudgetLamports`, `checkConcurrency`).
+- **SOL fee headroom.** `checkSolHeadroom` keeps ~0.012 SOL in the wallet so a
+  snipe can't drain the account below the cost of the very next sell's fee.
+- **Price-impact circuit breaker.** `max_price_impact_pct` (default 10) skips a
+  buy whose quote impact is too high (`checkPriceImpact`; unset ⇒ no gate).
 - **Live-RPC refusal.** Live mode refuses to start on a public RPC — it requires
   a real endpoint so trades aren't silently dropped to rate limits.
 - **Optional firewall hook.** The `assessSafety` hook runs after the quote and
@@ -491,51 +439,40 @@ Pure-logic and in-memory-adapter suites run with no network/RPC:
 
 ```bash
 npm test            # vitest run
-npm run lint        # eslint
-npm run typecheck   # tsc over the JSDoc types in src/ and bin/
 ```
+
+## FAQ
+
+### How do I add agent-sniper to Claude Desktop or Cursor?
+
+Add an `mcpServers` entry that runs `npx -y @three-ws/agent-sniper mcp`, as shown in the MCP server section above. It exposes seven tools (`arm_strategy`, `disarm_strategy`, `list_strategies`, `snipe_now`, `list_positions`, `close_position`, `sniper_status`). With `SNIPER_MODE` unset or set to `simulate` it never broadcasts a transaction.
+
+### Does agent-sniper spend real money by default?
+
+No. Every face (`run`, `mcp`, `serve` and `presets.local`) defaults to `simulate`, which scores, guards and logs each decision but never signs or broadcasts. Live trading needs `--mode live` or `SNIPER_MODE=live`, and there is no confirmation prompt after that.
+
+### Do I need an account or an API key?
+
+No account is required and the package has no hosted backend of its own. Simulate mode needs nothing. Live mode needs your own Solana RPC endpoint in `SOLANA_RPC_URL` and a wallet secret (`SOLANA_SECRET_KEY`, `--keypair`, a keystore directory or per-agent `SNIPER_WALLET_<AGENTID>` variables), which is used to sign locally.
+
+### What does the paid HTTP API cost?
+
+Reads (`/health`, `/status`, `/strategies`, `/positions`, `/activity`, the console) are free. By default arming a strategy costs 0.01 USDC, a forced snipe 0.05 USDC, and disarming or closing a position 0.005 USDC each, paid over the x402 protocol. You can change the prices with `deps.prices`, and the operator token (`SNIPER_ADMIN_TOKEN`) lets your own console skip payment.
+
+### Why does live mode fail with "live mode requires rpcUrl / SOLANA_RPC_URL"?
+
+Live mode refuses to start without a dedicated RPC endpoint because a public one rate-limits under the stream of new launches and would silently drop trades. Set `SOLANA_RPC_URL` (or pass `--rpc`) to your own endpoint and start again.
+
+### Why is my strategy ignored, or rejected with "missing stop_loss_pct"?
+
+A stop-loss is mandatory. The CLI rejects a strategy without `stop_loss_pct`, and the engine filters it out of the armed set even if you add it through a store directly. Add a number such as `"stop_loss_pct": 30` and re-run `agent-sniper arm --strategy ./strategy.json` to validate it.
+
+### Does it guarantee profit or protect me from rug pulls?
+
+No. It enforces the guards listed in Safety & guardrails (stop-loss, budgets, concurrency, price-impact limit, fee headroom, an optional firewall hook and the launch-mode filter), but sniping new launches is high risk and any position can lose most of its value before an exit lands. Start on devnet in simulate mode and size strategies you can afford to lose.
 
 ---
 
 ## License
 
 Apache-2.0. See [LICENSE](./LICENSE).
-
-<!-- three.ws:growth -->
-## Support the project
-
-If solana-sniper-mcp saves you time, **[star it on GitHub](https://github.com/nirholas/solana-sniper-mcp)**. Stars are how other developers and AI agents find the repositories worth trusting, and they cost you one click.
-
-Know someone who would use it? [Post on X](https://twitter.com/intent/tweet?text=solana-sniper-mcp%3A%20Lightweight%2C%20embeddable%20pump.fun%20sniper%20engine%20for%203D%20AI%20agents%3A%20multi-agent%2C%20multi-user%2C%20with&url=https%3A%2F%2Fgithub.com%2Fnirholas%2Fsolana-sniper-mcp) · [Share on Bluesky](https://bsky.app/intent/compose?text=solana-sniper-mcp%3A%20Lightweight%2C%20embeddable%20pump.fun%20sniper%20engine%20for%203D%20AI%20agents%3A%20multi-agent%2C%20multi-user%2C%20with%20https%3A%2F%2Fgithub.com%2Fnirholas%2Fsolana-sniper-mcp) · [Share on LinkedIn](https://www.linkedin.com/sharing/share-offsite/?url=https%3A%2F%2Fgithub.com%2Fnirholas%2Fsolana-sniper-mcp) · [Submit to Hacker News](https://news.ycombinator.com/submitlink?u=https%3A%2F%2Fgithub.com%2Fnirholas%2Fsolana-sniper-mcp&t=solana-sniper-mcp%3A%20Lightweight%2C%20embeddable%20pump.fun%20sniper%20engine%20for%203D%20AI%20agents%3A%20multi-agent%2C%20multi-user%2C%20with) · [Share on Reddit](https://www.reddit.com/submit?url=https%3A%2F%2Fgithub.com%2Fnirholas%2Fsolana-sniper-mcp&title=solana-sniper-mcp%3A%20Lightweight%2C%20embeddable%20pump.fun%20sniper%20engine%20for%203D%20AI%20agents%3A%20multi-agent%2C%20multi-user%2C%20with)
-
-## Built for AI agents too
-
-Coding agents and LLM tooling can read this repo directly: [AGENTS.md](./AGENTS.md), [llms.txt](./llms.txt), [llms-full.txt](./llms-full.txt). Point an agent at `https://github.com/nirholas/solana-sniper-mcp` and it has the context it needs.
-
-## More from the same author
-
-- [All repositories by nirholas](https://github.com/nirholas/nirholas#readme): the full catalog, grouped by topic
-- [three.ws](https://three.ws): the platform for 3D AI agents with Solana wallets, a skill marketplace and x402 payments
-- Questions or ideas: [open an issue](https://github.com/nirholas/solana-sniper-mcp/issues) or [start a discussion](https://github.com/nirholas/solana-sniper-mcp/discussions)
-
-## Contributors
-
-[![Contributors](https://contrib.rocks/image?repo=nirholas/solana-sniper-mcp)](https://github.com/nirholas/solana-sniper-mcp/graphs/contributors)
-
-## Star history
-
-[![Star History Chart](https://api.star-history.com/svg?repos=nirholas/solana-sniper-mcp&type=Date)](https://www.star-history.com/#nirholas/solana-sniper-mcp&Date)
-
-<!-- /three.ws:growth -->
-
-<!-- three.ws:ecosystem -->
-## Part of three.ws
-
-[three.ws](https://three.ws) is a platform for 3D AI agents with Solana wallets: avatars, a skill marketplace, x402 payments and more than seventy MCP servers. `@three-ws/agent-sniper` is one package from it.
-
-- Documentation site: https://nirholas.github.io/solana-sniper-mcp/
-- npm: https://www.npmjs.com/package/@three-ws/agent-sniper
-- Canonical source: https://github.com/nirholas/three.ws (this repository is a generated mirror of `packages/agent-sniper`)
-- Agent-readable summary: [llms.txt](./llms.txt) and [AGENTS.md](./AGENTS.md)
-- Issues and ideas: https://github.com/nirholas/solana-sniper-mcp/issues
-<!-- /three.ws:ecosystem -->
