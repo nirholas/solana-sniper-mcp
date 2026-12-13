@@ -74,7 +74,7 @@
 		"zod": "^4.6.6"
 	},
 	"optionalDependencies": {
-		"better-sqlite3": "^11.0.0",
+		"better-sqlite3": "^13.2.0",
 		"express": "^5.2.1"
 	},
 	"devDependencies": {
