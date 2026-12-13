@@ -78,7 +78,7 @@
 		"express": "^5.2.1"
 	},
 	"devDependencies": {
-		"@eslint/js": "^9.39.5",
+		"@eslint/js": "^10.0.1",
 		"bigint-buffer": "file:vendor/bigint-buffer",
 		"deepmerge": "file:vendor/deepmerge",
 		"elliptic": "file:vendor/elliptic",
