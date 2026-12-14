@@ -82,7 +82,7 @@
 		"bigint-buffer": "file:vendor/bigint-buffer",
 		"deepmerge": "file:vendor/deepmerge",
 		"elliptic": "file:vendor/elliptic",
-		"eslint": "^9.39.5",
+		"eslint": "^10.16.0",
 		"globals": "^17.15.0",
 		"playwright": "^1.64.1",
 		"typescript": "~7.0.2",
