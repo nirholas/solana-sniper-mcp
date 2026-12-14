@@ -83,7 +83,7 @@
 		"deepmerge": "file:vendor/deepmerge",
 		"elliptic": "file:vendor/elliptic",
 		"eslint": "^9.39.5",
-		"globals": "^16.5.0",
+		"globals": "^17.15.0",
 		"playwright": "^1.64.1",
 		"typescript": "~6.0.3",
 		"vitest": "^5.0.1"
